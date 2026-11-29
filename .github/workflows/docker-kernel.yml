@@ -55,21 +55,42 @@ jobs:
           echo
           ls -l arch/arm64/configs/raphael_defconfig
 
+      - name: 生成基础配置
+        run: |
+          cd ksrc
+          export PATH="$RUNNER_TEMP/clang/bin:$PATH"
+          FLAGS="ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          make O=out $FLAGS raphael_defconfig
+          echo "=== 基础 .config 行数 ==="
+          wc -l out/.config
+          echo "=== 基础配置里的关键项 ==="
+          grep -E '^CONFIG_(PID_NS|USER_NS|SYSVIPC|CGROUP_DEVICE)' out/.config || true
+
       - name: 注入 Docker 内核配置
         run: |
           cd ksrc
-          CFG=arch/arm64/configs/raphael_defconfig
+          # 直接改已展开的 out/.config，而不是 defconfig。
+          # 改 defconfig 时 kconfig 展开会根据依赖关系丢弃部分符号。
+          CFG=out/.config
           bash "$GITHUB_WORKSPACE/scripts/check-kernel-config/LXC-DOCKER-OPEN-CONFIG.sh" "$CFG" -w
           bash "$GITHUB_WORKSPACE/scripts/check-kernel-config/DOCKER-EXTRA-CONFIG.sh" "$CFG" -w
           scripts/config --file "$CFG" --enable  CONFIG_MODULES
           scripts/config --file "$CFG" --enable  CONFIG_OVERLAY_FS
           scripts/config --file "$CFG" --disable CONFIG_ANDROID_PARANOID_NETWORK
           scripts/config --file "$CFG" --disable CONFIG_DEBUG_INFO
-          # USERLAND_WORKER 是“内核里调用户态函数”的实验特性，
-          # Ayrton990 那棵树里它与 SELinux 头文件不兼容且改了一半。
-          # Laulan56 树无此选项，--disable 一个不存在的符号无害。
           scripts/config --file "$CFG" --disable CONFIG_USERLAND_WORKER
           scripts/config --file "$CFG" --set-str CONFIG_LOCALVERSION "-K20Docker"
+
+      - name: 重算依赖并确认配置落地
+        run: |
+          cd ksrc
+          export PATH="$RUNNER_TEMP/clang/bin:$PATH"
+          FLAGS="ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          make O=out $FLAGS olddefconfig
+          echo "=== 重算后的关键项 ==="
+          grep -E '^CONFIG_(PID_NS|NET_NS|IPC_NS|UTS_NS|USER_NS|CGROUPS|MEMCG|CGROUP_DEVICE|CGROUP_PIDS|FHANDLE|VETH|BRIDGE|OVERLAY_FS|NF_NAT|SYSVIPC|POSIX_MQUEUE|SECCOMP|MODULES)=' out/.config
+          echo "=== 立即校验（不通过就停）==="
+          bash "$GITHUB_WORKSPACE/scripts/check-kernel-config/DOCKER-VERIFY.sh" out/.config
 
       - name: 修补源码遗留问题
         run: |
@@ -89,10 +110,9 @@ jobs:
           cd ksrc
           export PATH="$RUNNER_TEMP/clang/bin:$PATH"
           FLAGS="ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
-          make -j"$(nproc)" O=out $FLAGS raphael_defconfig
           make -j"$(nproc)" O=out $FLAGS Image.gz-dtb
 
-      - name: 校验 Docker 能力
+      - name: 校验 Docker 能力（产物）
         run: |
           cd ksrc
           CFG="$RUNNER_TEMP/built.config"
