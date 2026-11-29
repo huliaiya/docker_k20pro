@@ -4,14 +4,13 @@ name: Docker 内核 · raphael (MIUI 线)
 # 并直接替换进原厂 boot.img，产物只有一个可刷入的 boot-docker.img。
 #
 # 源码: Official-Ayrton990/android_kernel_xiaomi_sm8150 @ QK-MIUI-Raphael (4.14.195)
-#       明确标注 MIUI 线，全内置，仅 5 个 =m 非关键模块
 # 不含 KernelSU / NetHunter / LXC。root 自己用 Magisk 处理。
 on:
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: 拉取仓库
         uses: actions/checkout@v4
@@ -24,18 +23,14 @@ jobs:
             binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi \
             device-tree-compiler zip unzip xz-utils wget git
 
-      - name: 把 make 降到 4.2.1
+      - name: 降级 make 到 4.2.1
         run: |
-          # 4.14 内核的 techpack/audio 有旧式写法，make 4.3+ 会报
-          # "prerequisites cannot be defined in recipes"
-          wget -q https://ftp.gnu.org/gnu/make/make-4.2.1.tar.gz
-          tar xf make-4.2.1.tar.gz
-          cd make-4.2.1
-          ./configure --prefix=/usr/local >/dev/null
-          make -j"$(nproc)" >/dev/null
-          sudo make install >/dev/null
-          /usr/local/bin/make --version | head -n 1
-          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          # 4.14 内核的 techpack/audio 用旧式写法，make 4.3+ 报
+          # "prerequisites cannot be defined in recipes" 直接中断编译。
+          # 用 focal 的现成 deb 包，避免源码编译在新 glibc 上失败。
+          wget -q http://archive.ubuntu.com/ubuntu/pool/main/m/make-dfsg/make_4.2.1-1.2_amd64.deb
+          sudo dpkg -i make_4.2.1-1.2_amd64.deb
+          make --version | head -n 1
 
       - name: 下载 AOSP clang
         run: |
