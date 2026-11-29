@@ -63,6 +63,9 @@ jobs:
           scripts/config --file "$CFG" --enable  CONFIG_OVERLAY_FS
           scripts/config --file "$CFG" --disable CONFIG_ANDROID_PARANOID_NETWORK
           scripts/config --file "$CFG" --disable CONFIG_DEBUG_INFO
+          # USERLAND_WORKER 是“内核里调用户态函数”的实验特性，与这棵树的 SELinux
+          # 头文件不兼容（enforcing_set/enforcing_enabled 不存在），且 Docker 不用它
+          scripts/config --file "$CFG" --disable CONFIG_USERLAND_WORKER
           scripts/config --file "$CFG" --set-str CONFIG_LOCALVERSION "-K20Docker"
 
       - name: 编译内核
