@@ -105,6 +105,23 @@ jobs:
           fi
           grep -n 'avc_ss_reset' security/selinux/include/avc_ss.h || true
 
+      - name: 修正内嵌 config 来源
+        run: |
+          cd ksrc
+          # kernel/Makefile 里这两段是反的：
+          #   ifneq ($(CONFIG_MACH_XIAOMI_CEPHEUS),y)
+          #     $(obj)/config_data.gz: cepheus_stock_defconfig FORCE
+          #   ifneq ($(CONFIG_MACH_XIAOMI_RAPHAEL),y)
+          #     $(obj)/config_data.gz: raphael_stock_defconfig FORCE
+          # 我们是 raphael，第二段被跳过、第一段生效，
+          # 导致 /proc/config.gz 里塞的是 cepheus 的配置。
+          # 用 sed：删掉 raphael 那行（本来就被 ifneq 跳过），
+          # 把 cepheus 那行改成依赖 $(KCONFIG_CONFIG)。
+          sed -i '/arch\/arm64\/configs\/raphael_stock_defconfig FORCE/d' kernel/Makefile
+          sed -i 's|^$(obj)/config_data.gz: arch/arm64/configs/cepheus_stock_defconfig FORCE$|$(obj)/config_data.gz: $(KCONFIG_CONFIG) FORCE|' kernel/Makefile
+          echo "=== 修改后的片段 ==="
+          grep -n -B3 -A3 'config_data.gz' kernel/Makefile | head -n 20
+
       - name: 编译内核
         run: |
           cd ksrc
