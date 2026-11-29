@@ -79,7 +79,7 @@ jobs:
           scripts/config --file "$CFG" --disable CONFIG_ANDROID_PARANOID_NETWORK
           scripts/config --file "$CFG" --disable CONFIG_DEBUG_INFO
           scripts/config --file "$CFG" --disable CONFIG_USERLAND_WORKER
-          scripts/config --file "$CFG" --set-str CONFIG_LOCALVERSION "-K20Docker"
+          scripts/config --file "$CFG" --set-str CONFIG_LOCALVERSION "-huli-4.18-pro-docker"
 
       - name: 重算依赖并确认配置落地
         run: |
