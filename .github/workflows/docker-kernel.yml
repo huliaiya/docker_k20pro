@@ -1,8 +1,11 @@
-name: Docker 内核 · raphael
+name: Docker 内核 · raphael (MIUI 线)
 
-# 为 Redmi K20 Pro (raphael / SM8150) 编译支持 Docker 的 4.14 内核，
+# 用 MIUI 适配的 4.14 源码为 Redmi K20 Pro (raphael) 编译带 Docker 支持的内核，
 # 并直接替换进原厂 boot.img，产物只有一个可刷入的 boot-docker.img。
-# 不含 KernelSU、不含 NetHunter、不含 LXC。root 自己用 Magisk 处理。
+#
+# 源码: Official-Ayrton990/android_kernel_xiaomi_sm8150 @ QK-MIUI-Raphael (4.14.195)
+#       明确标注 MIUI 线，全内置，仅 5 个 =m 非关键模块
+# 不含 KernelSU / NetHunter / LXC。root 自己用 Magisk 处理。
 on:
   workflow_dispatch:
 
@@ -21,25 +24,39 @@ jobs:
             binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi \
             device-tree-compiler zip unzip xz-utils wget git
 
+      - name: 把 make 降到 4.2.1
+        run: |
+          # 4.14 内核的 techpack/audio 有旧式写法，make 4.3+ 会报
+          # "prerequisites cannot be defined in recipes"
+          wget -q https://ftp.gnu.org/gnu/make/make-4.2.1.tar.gz
+          tar xf make-4.2.1.tar.gz
+          cd make-4.2.1
+          ./configure --prefix=/usr/local >/dev/null
+          make -j"$(nproc)" >/dev/null
+          sudo make install >/dev/null
+          /usr/local/bin/make --version | head -n 1
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+
       - name: 下载 AOSP clang
         run: |
           mkdir -p "$RUNNER_TEMP/clang"
           cd "$RUNNER_TEMP"
           wget -q "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android-msm-coral-4.14-android13/clang-r416183b.tar.gz"
           tar -C "$RUNNER_TEMP/clang" -zxf clang-r416183b.tar.gz
-          # AOSP 仓库里很多版本目录是空占位，空目录打的包也能 200 下载
           if [ ! -x "$RUNNER_TEMP/clang/bin/clang" ]; then
-            echo "::error::clang 是空占位包。改用 master-kernel-build-2022 + r450784e"
+            echo "::error::clang 是空占位包，改用 master-kernel-build-2022 + r450784e"
             exit 1
           fi
           "$RUNNER_TEMP/clang/bin/clang" --version
 
       - name: 拉取内核源码
         run: |
-          git clone --depth=1 -b miui \
-            https://github.com/Laulan56/android_kernel_xiaomi_sm8150 ksrc
+          git clone --depth=1 -b QK-MIUI-Raphael \
+            https://github.com/Official-Ayrton990/android_kernel_xiaomi_sm8150 ksrc
           cd ksrc
-          git submodule update --init --recursive --depth=1
+          head -n 4 Makefile | tr '\n' ' '
+          echo
+          ls -l arch/arm64/configs/raphael_defconfig
 
       - name: 注入 Docker 内核配置
         run: |
@@ -74,7 +91,6 @@ jobs:
           wget -q "https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk"
           unzip -o -q Magisk-v27.0.apk "lib/x86_64/libmagiskboot.so" -d mbext
           install -m 755 mbext/lib/x86_64/libmagiskboot.so magiskboot
-          ./magiskboot 2>&1 | head -n 3 || true
 
       - name: 把新内核塞进 boot.img
         run: |
@@ -83,7 +99,6 @@ jobs:
           cd patch
           xz -dc "$GITHUB_WORKSPACE/boot/boot-stock.img.xz" > boot.img
           "$RUNNER_TEMP/magiskboot" unpack boot.img
-          # 直接放 Image.gz-dtb，magiskboot 会自己识别格式并分离 dtb
           cp "$GITHUB_WORKSPACE/ksrc/out/arch/arm64/boot/Image.gz-dtb" kernel
           "$RUNNER_TEMP/magiskboot" repack boot.img boot-docker.img
           ls -lh boot-docker.img
@@ -92,6 +107,6 @@ jobs:
       - name: 上传 boot.img
         uses: actions/upload-artifact@v4
         with:
-          name: boot-docker-raphael
+          name: boot-docker-raphael-miui
           path: boot-docker.img
           if-no-files-found: error
