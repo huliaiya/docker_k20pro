@@ -3,7 +3,8 @@ name: Docker 内核 · raphael (MIUI 线)
 # 用 MIUI 适配的 4.14 源码为 Redmi K20 Pro (raphael) 编译带 Docker 支持的内核，
 # 并直接替换进原厂 boot.img，产物只有一个可刷入的 boot-docker.img。
 #
-# 源码: Official-Ayrton990/android_kernel_xiaomi_sm8150 @ QK-MIUI-Raphael (4.14.195)
+# 源码: Laulan56/android_kernel_xiaomi_sm8150 @ miui (4.14.268)
+#        MIUI 线，树干净（没有 Ayrton990 那棵混进去的半成品 USERLAND_WORKER 补丁）
 # 不含 KernelSU / NetHunter / LXC。root 自己用 Magisk 处理。
 on:
   workflow_dispatch:
@@ -46,9 +47,10 @@ jobs:
 
       - name: 拉取内核源码
         run: |
-          git clone --depth=1 -b QK-MIUI-Raphael \
-            https://github.com/Official-Ayrton990/android_kernel_xiaomi_sm8150 ksrc
+          git clone --depth=1 -b miui \
+            https://github.com/Laulan56/android_kernel_xiaomi_sm8150 ksrc
           cd ksrc
+          git submodule update --init --recursive --depth=1
           head -n 4 Makefile | tr '\n' ' '
           echo
           ls -l arch/arm64/configs/raphael_defconfig
@@ -63,19 +65,23 @@ jobs:
           scripts/config --file "$CFG" --enable  CONFIG_OVERLAY_FS
           scripts/config --file "$CFG" --disable CONFIG_ANDROID_PARANOID_NETWORK
           scripts/config --file "$CFG" --disable CONFIG_DEBUG_INFO
-          # USERLAND_WORKER 是“内核里调用户态函数”的实验特性，与这棵树的 SELinux
-          # 头文件不兼容（enforcing_set/enforcing_enabled 不存在），且 Docker 不用它
+          # USERLAND_WORKER 是“内核里调用户态函数”的实验特性，
+          # Ayrton990 那棵树里它与 SELinux 头文件不兼容且改了一半。
+          # Laulan56 树无此选项，--disable 一个不存在的符号无害。
           scripts/config --file "$CFG" --disable CONFIG_USERLAND_WORKER
           scripts/config --file "$CFG" --set-str CONFIG_LOCALVERSION "-K20Docker"
 
       - name: 修补源码遗留问题
         run: |
           cd ksrc
-          # avc_ss.h 自己声明了 avc_ss_reset(u32)，却又 include 了
-          # avc_ss_reset.h（声明成 avc_ss_reset(struct selinux_avc*, u32)）
-          # 两者冲突，clang 报 conflicting types。那个头是 USERLAND_WORKER
-          # 留下的半成品，删掉 include 就回到原本干净的单参数声明。
-          sed -i '/#include "avc_ss_reset.h"/d' security/selinux/include/avc_ss.h
+          # 仅对 Ayrton990 那棵树有效（avc_ss.h 重复声明冲突），
+          # Laulan56 树不存在该文件，这段会直接跳过。
+          if [ -f security/selinux/include/avc_ss_reset.h ]; then
+            sed -i '/#include "avc_ss_reset.h"/d' security/selinux/include/avc_ss.h
+            echo "已移除 avc_ss_reset.h 的 include"
+          else
+            echo "无 avc_ss_reset.h，跳过"
+          fi
           grep -n 'avc_ss_reset' security/selinux/include/avc_ss.h || true
 
       - name: 编译内核
